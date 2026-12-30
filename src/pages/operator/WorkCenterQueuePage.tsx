@@ -28,6 +28,7 @@ import {
   completeOperation,
   cancelOperation,                              // ✅ NEW: zaten service’te var
 
+  type SawLot,
   getAvailableLotsForOperation,
   completeSawOperation,
 } from '../../services/operatorService';
@@ -37,7 +38,6 @@ import type {
   WorkOrderOperation,
   OperationType,
   EligibleWorkCenterRead,
-  Lot,
 } from '../../types/database';
 import { ApiError } from '../../lib/api';
 import { mediaUrl } from '../../lib/media';
@@ -102,8 +102,10 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
 
   const [lotsLoading, setLotsLoading] = useState(false);
   const [lotsError, setLotsError] = useState('');
-  const [availableLots, setAvailableLots] = useState<Lot[]>([]);
+  const [availableLots, setAvailableLots] = useState<SawLot[]>([]);
   const [selectedLotId, setSelectedLotId] = useState<number | null>(null);
+  const [cutLength, setCutLength] = useState('');
+  const [kerf, setKerf] = useState('0');
   const [cutKg, setCutKg] = useState<string>(''); // input string
 
   const isSawOperation = (op: WorkOrderOperation) => {
@@ -294,6 +296,8 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
   };
 
   const openSawCompleteModal = async (op: WorkOrderOperation) => {
+    setCutLength(String(op.work_order?.planned_cut_length_mm ?? ''));
+    setKerf('0');
     setSawTargetOperation(op);
     setShowSawCompleteModal(true);
     setLotsError('');
@@ -389,6 +393,7 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
       await completeSawOperation(sawTargetOperation.id, {
         lot_id: selectedLotId,
         quantity_kg: kg,
+        length_mm: Number(cutLength), kerf_mm: Number(kerf),
       });
 
       // listeden düşür (Completed oldu)
@@ -623,7 +628,7 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
                       <div className="flex justify-between gap-3">
                         <span className="text-gray-600 shrink-0">Kalıp:</span>
                         <span className="font-medium text-gray-900 text-right">
-                          {operation.work_order?.pre_machining_order_number ? ((operation.work_order?.stock_item?.lot?.material_profile?.display_name || operation.work_order?.stock_item?.attributes?.alloy) ? `${(operation.work_order?.stock_item?.lot?.material_profile?.display_name || operation.work_order.stock_item.attributes.alloy)} ${operation.work_order.stock_item.attributes.diameter_mm ? `(Ø${operation.work_order.stock_item.attributes.diameter_mm})` : ''}` : 'Stok (Ön İşleme)') : (operation.work_order?.production_order?.die?.die_number ?? '—')} -{' '}
+                          {operation.work_order?.pre_machining_order_number ? ((operation.work_order?.stock_item?.lot?.material_profile?.display_name || operation.work_order?.stock_item?.attributes?.alloy) ? `${(operation.work_order?.stock_item?.lot?.material_profile?.display_name || operation.work_order.stock_item.attributes?.alloy)} ${operation.work_order.stock_item.attributes?.diameter_mm ? `(Ø${operation.work_order.stock_item.attributes?.diameter_mm})` : ''}` : 'Stok (Ön İşleme)') : (operation.work_order?.production_order?.die?.die_number ?? '—')} -{' '}
                           {operation.work_order?.pre_machining_order_number ? 'Yarımamül' : (operation.work_order?.die_component?.component_type?.name ?? '—')}
                         </span>
                       </div>
@@ -845,7 +850,7 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
                                 <div className="flex justify-between gap-2">
                                   <span>Kalıp</span>
                                   <span className="font-medium text-gray-900 text-right">
-                                    {op.work_order?.pre_machining_order_number ? ((op.work_order?.stock_item?.lot?.material_profile?.display_name || op.work_order?.stock_item?.attributes?.alloy) ? `${(op.work_order?.stock_item?.lot?.material_profile?.display_name || op.work_order.stock_item.attributes.alloy)} ${op.work_order.stock_item.attributes.diameter_mm ? `(Ø${op.work_order.stock_item.attributes.diameter_mm})` : ''}` : 'Stok (Ön İşleme)') : (op.work_order?.production_order?.die?.die_number ?? '—')} – {op.work_order?.pre_machining_order_number ? 'Yarımamül' : (op.work_order?.die_component?.component_type?.name ?? '—')}
+                                    {op.work_order?.pre_machining_order_number ? ((op.work_order?.stock_item?.lot?.material_profile?.display_name || op.work_order?.stock_item?.attributes?.alloy) ? `${(op.work_order?.stock_item?.lot?.material_profile?.display_name || op.work_order.stock_item.attributes?.alloy)} ${op.work_order.stock_item.attributes?.diameter_mm ? `(Ø${op.work_order.stock_item.attributes?.diameter_mm})` : ''}` : 'Stok (Ön İşleme)') : (op.work_order?.production_order?.die?.die_number ?? '—')} – {op.work_order?.pre_machining_order_number ? 'Yarımamül' : (op.work_order?.die_component?.component_type?.name ?? '—')}
                                   </span>
                                 </div>
                                 <div className="flex justify-between gap-2">
@@ -1101,7 +1106,7 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
                       //   #{lot.certificate_number} · {lot.supplier} · Kalan {lot.remaining_kg} kg
                       // </option>
                       <option key={lot.id} value={lot.id}>
-                        {lot.material_profile?.display_name ? `${lot.material_profile.display_name} · ` : ''}{lot.supplier as any} · Kalan {lot.remaining_kg} kg
+                        {lot.material_profile?.display_name ? `${lot.material_profile.display_name} · ` : ''}#{lot.id} · {lot.supplier} · Kalan {lot.remaining_kg} kg · {lot.length_mm ?? "?"} mm
                       </option>
 
                     ))
@@ -1114,7 +1119,7 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">Gerçekte kaç kg kesildi?</label>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Toplam tüketim (kg, fire dahil)</label>
                 <input
                   value={cutKg}
                   onChange={(e) => setCutKg(e.target.value)}
@@ -1123,6 +1128,14 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
                   inputMode="decimal"
                   disabled={lotsLoading}
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <label>Net parça boyu (mm)
+                  <input type="number" min="0" step="any" className="mt-2 w-full rounded-lg border p-2" value={cutLength} onChange={e => setCutLength(e.target.value)} />
+                </label>
+                <label>Testere payı (mm)
+                  <input type="number" min="0" step="any" className="mt-2 w-full rounded-lg border p-2" value={kerf} onChange={e => setKerf(e.target.value)} />
+                </label>
               </div>
             </div>
 
@@ -1140,7 +1153,7 @@ export function WorkCenterQueuePage({ operator, onLogout }: WorkCenterQueuePageP
                   actionLoading === sawTargetOperation.id ||
                   lotsLoading ||
                   !selectedLotId ||
-                  !cutKg
+                  !cutKg || !(Number(cutLength) > 0) || !kerf || Number(kerf) < 0
                 }
                 className="flex-1 px-4 py-2 rounded-lg bg-green-600 text-white font-semibold hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
               >

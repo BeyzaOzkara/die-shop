@@ -1,6 +1,6 @@
 // src/services/operatorService.ts
 import { api } from '../lib/api';
-import type { Operator, WorkOrderOperation, WorkCenterStatus, Lot } from '../types/database';
+import type { Operator, WorkOrderOperation, WorkCenterStatus } from '../types/database';
 
 /**
  * RFID ile operatör giriş
@@ -243,15 +243,23 @@ export async function getAssignedOperationsByWorkCenter(
 }
 
 
+export interface SawLot {
+  id: number;
+  supplier?: string;
+  remaining_kg: number;
+  length_mm?: number;
+  material_profile?: { display_name?: string };
+}
+
 export async function getAvailableLotsForOperation(
   operationId: string | number
-): Promise<Lot[]> {
-  return await api.get<Lot[]>(`/work-order-operations/${operationId}/available-lots`);
+): Promise<SawLot[]> {
+  return await api.get<SawLot[]>(`/work-order-operations/${operationId}/available-lots`);
 }
 
 export async function completeSawOperation(
   operationId: string | number,
-  payload: { lot_id: number; quantity_kg: number; note?: string }
+  payload: { lot_id: number; quantity_kg: number; length_mm: number; kerf_mm: number; note?: string }
 ): Promise<WorkOrderOperation> {
   return await api.post<WorkOrderOperation>(
     `/work-order-operations/${operationId}/complete-saw`,

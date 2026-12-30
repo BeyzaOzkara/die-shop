@@ -319,6 +319,7 @@ export interface WorkOrder {
 
   lot_id?: number | null;
   stock_item_id?: number | null;
+  stock_item?: StockItem;
 
   started_at?: string | null;
   completed_at?: string | null;
@@ -363,7 +364,7 @@ export interface WorkOrderOperation {
 export interface StockTransaction {
   id: number;
   stock_item_id: number;
-  transaction_type: 'RECEIVE' | 'CUT' | 'CONSUME' | 'PRODUCE' | 'ADJUST' | 'BATCH_PROCESS' | 'MOVE';
+  transaction_type: 'RECEIVE' | 'CUT' | 'CONSUME' | 'PRODUCE' | 'ADJUST' | 'ADJUSTMENT' | 'PARTIAL_CONSUME' | 'WIP_CREATED' | 'LOCATION_MOVE' | 'SCRAP' | 'FINISHED' | 'BATCH_PROCESS' | 'MOVE';
   quantity_change: number;
   quantity_after: number;
   work_order_id?: number | null;

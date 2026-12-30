@@ -38,7 +38,7 @@ export async function updateLocation(id: number, payload: Partial<{
 }
 
 export async function deleteLocation(id: number): Promise<void> {
-  return api.delete(`/inventory/locations/${id}`);
+  return api.del<void>(`/inventory/locations/${id}`);
 }
 
 export async function getItemCategories(): Promise<ItemCategory[]> {
@@ -64,7 +64,7 @@ export async function updateItemCategory(id: number, payload: Partial<{
 }
 
 export async function deleteItemCategory(id: number): Promise<void> {
-  return api.delete(`/inventory/categories/${id}`);
+  return api.del<void>(`/inventory/categories/${id}`);
 }
 
 export async function getMaterialProfiles(category_id?: number): Promise<MaterialProfile[]> {
@@ -89,7 +89,7 @@ export async function updateMaterialProfile(id: number, payload: Partial<{
 }
 
 export async function deleteMaterialProfile(id: number): Promise<void> {
-  return api.delete(`/inventory/material-profiles/${id}`);
+  return api.del<void>(`/inventory/material-profiles/${id}`);
 }
 
 // ===========================
@@ -191,13 +191,21 @@ export async function getStockTransactions(filters?: {
 // OPERATIONS (CUT / BATCH)
 // ===========================
 
+export function adjustStock(id: number, payload: {
+  expected_quantity: number; expected_length_mm: number | null;
+  quantity: number; length_mm: number | null; reason: string; notes: string; verify_length: boolean;
+}) {
+  return api.post<StockTransaction>(`/inventory/stock-items/${id}/adjust`, payload);
+}
+
 export async function cutSteel(payload: {
   parent_stock_item_id: number;
   cut_quantity: number;
+  kerf_mm: number;
   child_attributes?: Record<string, any>;
   work_order_id?: number;
   notes?: string;
-}): Promise<{ parent: StockItem; child: StockItem; transaction: StockTransaction }> {
+}): Promise<{ parent: StockItem; child: StockItem; transactions: StockTransaction[] }> {
   return api.post('/inventory/cut-steel', payload);
 }
 

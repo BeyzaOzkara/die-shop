@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Package, Plus, Trash2, Scissors, Database, ArrowRightLeft, Settings, Pencil, Box, MapPin, Beaker, Lock, BarChart2 } from 'lucide-react';
+import { Fragment, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Package, Plus, Trash2, Scissors, Database, ArrowRightLeft, Pencil, Box, MapPin, Beaker, Lock, BarChart2 } from 'lucide-react';
 import {
   getStockItemsPaginated,
+  getStockItems,
   createStockItem,
   getLots,
   createLot,
@@ -37,6 +38,49 @@ import type {
   MaterialProfile,
   AttributeDefinition
 } from '../types/database';
+
+import { StockDialog, getLength, lengthKeys } from '../components/StockDialog';
+
+function LotItems({ lotId, onHistory }: { lotId: number; onHistory: (item: StockItem) => void }) {
+  const [items, setItems] = useState<StockItem[]>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    getStockItems({ lot_id: lotId }).then(rows => {
+      if (active) setItems(rows.sort((a, b) => a.id - b.id));
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [lotId, attempt]);
+
+  if (failed) return <p role="alert">Stok kalemleri yüklenemedi. <button className="text-blue-700 underline" onClick={() => setAttempt(n => n + 1)}>Tekrar dene</button></p>;
+  if (!items) return <p role="status">Stok kalemleri yükleniyor…</p>;
+  if (!items.length) return <p>Bu lota bağlı stok kalemi yok.</p>;
+  return <div className="max-h-80 overflow-auto rounded-lg border bg-white">
+    <table className="w-full text-left text-sm">
+      <caption className="p-3 text-left font-semibold">Stok kalemleri ({items.length})</caption>
+      <thead className="sticky top-0 bg-slate-100 text-slate-600">
+        <tr>{['Stok No', 'Tür', 'Lokasyon', 'Miktar', 'Boy', 'Durum', 'Hareketler'].map(title =>
+          <th key={title} className="p-3 font-medium">{title}</th>)}</tr>
+      </thead>
+      <tbody className="divide-y">
+        {items.map(item => {
+          const length = getLength(item);
+          return <tr key={item.id}>
+            <td className="p-3 font-medium">#{item.id}</td>
+            <td className="p-3">{{ RAW_MATERIAL: 'Hammadde', WIP: 'Yarı mamul', FINISHED_GOOD: 'Mamul', CONSUMABLE: 'Sarf' }[item.item_type] ?? item.item_type}</td>
+            <td className="p-3">{item.location?.name ?? '—'}</td>
+            <td className="p-3 whitespace-nowrap">{item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} {item.category?.base_uom}</td>
+            <td className="p-3">{length == null ? '—' : <>{length} mm{!item.attributes?._length_verified && <small className="block text-amber-700">Doğrulanmadı</small>}</>}</td>
+            <td className="p-3">{item.quantity === 0 ? 'Tükendi' : item.is_active ? 'Aktif' : 'Pasif'}</td>
+            <td className="p-3"><button className="text-blue-700 hover:underline" onClick={() => onHistory(item)}>Geçmiş</button></td>
+          </tr>;
+        })}
+      </tbody>
+    </table>
+  </div>;
+}
 
 const EMPTY_SUPPLIER_FORM: SupplierCreatePayload = {
   name: '',
@@ -198,6 +242,8 @@ export function StockPage() {
 
 
   // --- Data States ---
+  const [cutBusy, setCutBusy] = useState(false);
+  const [dialog, setDialog] = useState<{item: StockItem; history: boolean} | null>(null);
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
   const [lots, setLots] = useState<Lot[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
@@ -216,6 +262,7 @@ export function StockPage() {
   const [lotsSort, setLotsSort] = useState<{ field: 'lot_number' | 'receive_date' | 'supplier' | 'material_profile'; dir: 'asc' | 'desc' }>({ field: 'lot_number', dir: 'desc' });
   const LOTS_PAGE_LIMIT = 10;
   const [lotsPage, setLotsPage] = useState(1);
+  const [expandedLot, setExpandedLot] = useState<number | null>(null);
 
   const filteredLots = useMemo(() => {
     let result = lots.filter(lot => {
@@ -346,7 +393,7 @@ export function StockPage() {
   const [cutData, setCutData] = useState({
     parent_id: 0,
     cut_quantity: '',
-    cut_length: '',
+    kerf: '0', cut_length: '',
     notes: ''
   });
 
@@ -365,9 +412,7 @@ export function StockPage() {
   const [categoryForm, setCategoryForm] = useState<CategoryFormState>({ name: '', base_uom: 'Adet', is_cuttable: false, attributes_schema: [], tracking_schema: [] });
   const [locationForm, setLocationForm] = useState({ name: '', location_type: 'WAREHOUSE', description: '' });
   const [materialProfileForm, setMaterialProfileForm] = useState<{ category_id: string, display_name: string, attributes: Record<string, any> }>({ category_id: '', display_name: '', attributes: {} });
-  const [compositionList, setCompositionList] = useState<{ element: string; percentage: number | '' }[]>([
-    { element: '', percentage: '' },
-  ]);
+
 
   // --- Data Loading ---
   const loadData = useCallback(async () => {
@@ -403,25 +448,16 @@ export function StockPage() {
   }, [loadData]);
 
   // Compute total quantity for cuttable items dynamically based on weight attribute
+  const itemCategory = categories.find(c => c.id === Number(newItem.category_id));
+  const weightKey = itemCategory?.is_cuttable && itemCategory.tracking_schema?.find(a =>
+    /agirlik|ağırlık|weight/.test((a.name + ' ' + a.label).toLocaleLowerCase('tr-TR'))
+  )?.name;
   useEffect(() => {
-    const cat = categories.find(c => c.id === Number(newItem.category_id));
-    if (cat?.is_cuttable) {
-      const weightKey = cat.tracking_schema?.find(a =>
-        a.name.toLowerCase().includes('agirlik') ||
-        a.name.toLowerCase().includes('ağırlık') ||
-        a.name.toLowerCase().includes('weight') ||
-        a.label.toLowerCase().includes('agirlik') ||
-        a.label.toLowerCase().includes('ağırlık')
-      )?.name;
-
-      if (weightKey && newItem.attributes[weightKey]) {
-        const calculated = (Number(newItem.attributes[weightKey]) * (Number(newItem.block_count) || 1)).toString();
-        if (calculated !== newItem.quantity) {
-          setNewItem(prev => ({ ...prev, quantity: calculated }));
-        }
-      }
+    if (weightKey) {
+      const calculated = newItem.attributes[weightKey] ? (Number(newItem.attributes[weightKey]) * (Number(newItem.block_count) || 1)).toFixed(4) : '';
+      setNewItem(prev => ({ ...prev, quantity: calculated }));
     }
-  }, [newItem.attributes, newItem.block_count, newItem.category_id, categories]);
+  }, [newItem.attributes, newItem.block_count, weightKey]);
 
   // --- Operations Handlers ---
   const handleCreateItem = async (e: React.FormEvent) => {
@@ -430,6 +466,10 @@ export function StockPage() {
       const attributes = { ...newItem.attributes };
       // Convert number strings to actual numbers where appropriate (e.g. based on schema)
       const category = categories.find(c => c.id === Number(newItem.category_id));
+      if (category?.is_cuttable && !lengthKeys.some(key => Number(attributes[key]) > 0)) {
+        alert('Her blok için başlangıç boyunu milimetre olarak girin.');
+        return;
+      }
       if (category && category.tracking_schema) {
         for (const attrDef of category.tracking_schema) {
           if (attrDef.type === 'number' && attributes[attrDef.name]) {
@@ -445,7 +485,7 @@ export function StockPage() {
         category_id: Number(newItem.category_id),
         location_id: newItem.location_id ? Number(newItem.location_id) : null,
         lot_id: newItem.lot_id ? Number(newItem.lot_id) : null,
-        quantity: Number(newItem.quantity) / count, // DB quantity is per item
+        quantity: Number((Number(newItem.quantity) / count).toFixed(4)), // DB quantity is per item
         attributes: Object.keys(attributes).length > 0 ? attributes : undefined
       };
 
@@ -463,7 +503,7 @@ export function StockPage() {
       loadData(); fetchItems(1);
     } catch (error) {
       console.error('Stok kalemi oluşturulamadı:', error);
-      alert('Stok kalemi oluşturulurken bir hata oluştu.');
+      alert(error instanceof Error ? error.message : 'Stok kalemi oluşturulurken bir hata oluştu.');
     }
   };
 
@@ -493,19 +533,24 @@ export function StockPage() {
 
   const handleCutSteel = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cutBusy) return;
+    setCutBusy(true);
     try {
       await cutSteel({
         parent_stock_item_id: cutData.parent_id,
         cut_quantity: Number(cutData.cut_quantity),
+        kerf_mm: Number(cutData.kerf),
         child_attributes: { length_mm: Number(cutData.cut_length), piece_type: 'cut_piece' },
         notes: cutData.notes || undefined
       });
-      setCutData({ parent_id: 0, cut_quantity: '', cut_length: '', notes: '' });
+      setCutData({ parent_id: 0, cut_quantity: '', kerf: '0', cut_length: '', notes: '' });
       setShowCutModal(false);
       loadData(); fetchItems(1);
     } catch (error: any) {
       console.error('Kesim hatası:', error);
-      alert(error?.response?.data?.detail || 'Kesim işlemi sırasında hata oluştu.');
+      alert(error?.message || 'Kesim işlemi sırasında hata oluştu.');
+    } finally {
+      setCutBusy(false);
     }
   };
 
@@ -670,6 +715,9 @@ export function StockPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
+      {dialog && <StockDialog {...dialog} close={() => setDialog(null)} saved={() => {
+        setDialog(null); loadData(); fetchItems(page);
+      }} />}
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Stok Yönetimi</h1>
         <p className="text-gray-600 mt-1">Stok kalemleri, lotlar, işlem geçmişi ve master data yönetimi</p>
@@ -836,11 +884,11 @@ export function StockPage() {
                             </label>
                             <input
                               type="number"
-                              step="0.01"
+                              step="0.0001"
                               value={newItem.quantity}
-                              onChange={e => !isCuttable && setNewItem({ ...newItem, quantity: e.target.value })}
-                              className={`${inputCls} ${isCuttable ? 'bg-gray-100 cursor-not-allowed text-gray-500' : ''}`}
-                              readOnly={isCuttable}
+                              onChange={e => !weightKey && setNewItem({ ...newItem, quantity: e.target.value })}
+                              className={`${inputCls} ${weightKey ? 'bg-gray-100 cursor-not-allowed text-gray-500' : ''}`}
+                              readOnly={!!weightKey}
                               required
                             />
                           </div>
@@ -867,7 +915,11 @@ export function StockPage() {
 
                     {(() => {
                       const selectedCategory = categories.find(c => c.id === Number(newItem.category_id));
-                      if (!selectedCategory || !selectedCategory.tracking_schema || selectedCategory.tracking_schema.length === 0) {
+                      const fields = [...(selectedCategory?.tracking_schema ?? [])];
+                      if (selectedCategory?.is_cuttable && !fields.some(f => lengthKeys.includes(f.name))) {
+                        fields.push({name:'length_mm', label:'Blok boyu (mm)', type:'number', required:true});
+                      }
+                      if (!fields.length) {
                         return null;
                       }
 
@@ -875,7 +927,7 @@ export function StockPage() {
                         <div className="col-span-1 md:col-span-3 border-l-2 border-green-200 pl-4 mt-2">
                           <p className="text-xs font-semibold text-gray-500 mb-2">FİZİKSEL TAKİP ÖZELLİKLERİ</p>
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            {selectedCategory.tracking_schema.map((attr, idx) => (
+                            {fields.map((attr, idx) => (
                               <div key={idx}>
                                 <label className="block text-xs font-medium text-gray-700 mb-1">
                                   {attr.label} {attr.required && '*'}
@@ -926,7 +978,7 @@ export function StockPage() {
                             }`}>
                             {item.item_type === 'RAW_MATERIAL' ? 'Hammadde' :
                               item.item_type === 'WIP' ? 'Yarı Mamul' :
-                                item.item_type === 'FINISHED_PRODUCT' ? 'Mamul' : item.item_type}
+                                item.item_type === 'FINISHED_GOOD' ? 'Mamul' : item.item_type}
                           </span>
                         </td>
                         <td className="px-6 py-4">
@@ -957,7 +1009,7 @@ export function StockPage() {
                         <td className="px-6 py-4 text-sm text-gray-600">{item.location?.name || '-'}</td>
                         <td className="px-6 py-4">
                           <div className="flex flex-wrap gap-1">
-                            {item.attributes ? Object.entries(item.attributes).map(([k, v]) => (
+                            {item.attributes ? Object.entries(item.attributes).filter(([key]) => !lengthKeys.includes(key) && key !== "_length_verified").map(([k, v]) => (
                               <span key={k} className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-xs border border-blue-200">
                                 {k}: {v as string}
                               </span>
@@ -965,13 +1017,16 @@ export function StockPage() {
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right text-sm font-bold text-gray-900">
-                          {Number(item.quantity).toFixed(2)} {item.category?.base_uom || ''}
+                          {Number(item.quantity).toLocaleString("tr-TR", { maximumFractionDigits: 4 })} {item.category?.base_uom || ''}
+                          {getLength(item) != null && <div className="text-xs font-medium text-gray-600">{item.attributes?._length_verified ? 'Kalan' : 'Kayıtlı'} {getLength(item)} mm</div>}
                         </td>
                         <td className="px-6 py-4 text-center">
-                          {item.item_type === 'RAW_MATERIAL' && item.quantity > 0 && (
+                          <button className="text-xs text-blue-700 p-1" onClick={() => setDialog({item, history:true})}>Hareket Geçmişi</button>
+                          {item.item_type === 'RAW_MATERIAL' && <button className="text-xs font-semibold text-teal-700 p-1" onClick={() => setDialog({item, history:false})}>Stok Düzelt</button>}
+                          {item.item_type === 'RAW_MATERIAL' && item.category?.is_cuttable && item.quantity > 0 && (
                             <button
                               onClick={() => {
-                                setCutData({ parent_id: item.id, cut_quantity: '', cut_length: '', notes: '' });
+                                setCutData({ parent_id: item.id, cut_quantity: '', kerf: '0', cut_length: '', notes: '' });
                                 setShowCutModal(true);
                               }}
                               className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-md hover:bg-indigo-100 transition-colors text-xs font-medium border border-indigo-200"
@@ -1124,8 +1179,14 @@ export function StockPage() {
                   </thead>
                   <tbody className="divide-y divide-gray-200">
                     {filteredLots.slice((lotsPage - 1) * LOTS_PAGE_LIMIT, lotsPage * LOTS_PAGE_LIMIT).map((lot) => (
-                      <tr key={lot.id} className="hover:bg-gray-50">
-                        <td className="px-6 py-4 font-medium text-gray-900">{lot.lot_number}</td>
+                      <Fragment key={lot.id}>
+                      <tr className={`cursor-pointer hover:bg-blue-50 ${expandedLot === lot.id ? 'bg-blue-50' : ''}`}
+                        onClick={() => setExpandedLot(current => current === lot.id ? null : lot.id)}>
+                        <td className="px-6 py-4 font-medium text-blue-700">
+                          <button type="button" aria-expanded={expandedLot === lot.id} className="whitespace-nowrap hover:underline">
+                            <span aria-hidden="true">{expandedLot === lot.id ? '▾' : '▸'}</span> {lot.lot_number || `#${lot.id}`}
+                          </button>
+                        </td>
                         <td className="px-6 py-4 text-sm text-gray-600">{lot.certificate_number || '-'}</td>
                         <td className="px-6 py-4 text-sm text-gray-600">{lot.supplier?.name || '-'}</td>
                         <td className="px-6 py-4 text-sm text-gray-600">{lot.material_profile?.display_name || '-'}</td>
@@ -1134,6 +1195,12 @@ export function StockPage() {
                         </td>
                         <td className="px-6 py-4 text-sm text-gray-600">{new Date(lot.receive_date).toLocaleDateString('tr-TR')}</td>
                       </tr>
+                      {expandedLot === lot.id && <tr>
+                        <td colSpan={6} className="bg-blue-50 p-4 text-sm text-slate-700">
+                          <LotItems lotId={lot.id} onHistory={item => setDialog({ item, history: true })} />
+                        </td>
+                      </tr>}
+                      </Fragment>
                     ))}
                     {filteredLots.length === 0 && (
                       <tr><td colSpan={6} className="px-6 py-12 text-center text-gray-500">Kayıt bulunamadı.</td></tr>
@@ -1252,7 +1319,7 @@ export function StockPage() {
                               <option value="WIP_CREATED">WIP_CREATED</option>
                               <option value="LOCATION_MOVE">LOCATION_MOVE</option>
                               <option value="SCRAP">SCRAP</option>
-                              <option value="ADJUSTMENT">ADJUSTMENT</option>
+                              <option value="ADJUSTMENT">Stok düzeltme</option>
                               <option value="BATCH_PROCESS">BATCH_PROCESS</option>
                               <option value="FINISHED">FINISHED</option>
                             </select>
@@ -1283,7 +1350,7 @@ export function StockPage() {
                                   <td className="px-6 py-4 text-sm text-gray-600">{new Date(t.timestamp).toLocaleString('tr-TR')}</td>
                                   <td className="px-6 py-4">
                                     <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-800 border border-gray-200">
-                                      {t.transaction_type}
+                                      {t.transaction_type === 'ADJUSTMENT' ? 'Stok düzeltme' : t.transaction_type}
                                     </span>
                                   </td>
                                   <td className="px-6 py-4 text-sm font-medium text-blue-600">
@@ -1301,7 +1368,10 @@ export function StockPage() {
                                   <td className="px-6 py-4 text-sm font-medium text-right text-gray-900">{Number(t.quantity_after).toFixed(2)}</td>
                                   <td className="px-6 py-4 text-xs text-gray-500 max-w-xs truncate">
                                     {t.notes && <div className="text-gray-900 mb-1">{t.notes}</div>}
-                                    {t.meta_data && JSON.stringify(t.meta_data)}
+                                    {t.meta_data?.reason && <div>{t.meta_data.username} · {t.meta_data.reason}</div>}
+                                    {t.meta_data?.length_after_mm != null && <div>{t.meta_data.length_before_mm ?? '—'} → {t.meta_data.length_after_mm} mm</div>}
+                                    {t.meta_data?.kerf_mm != null && <div>Testere payı {t.meta_data.kerf_mm} mm</div>}
+                                    {t.meta_data && !('length_after_mm' in t.meta_data) && JSON.stringify(t.meta_data)}
                                   </td>
                                 </tr>
                               ))}
@@ -1644,12 +1714,16 @@ export function StockPage() {
                           <input type="text" value={`#${cutData.parent_id}`} disabled className="w-full px-3 py-2 bg-gray-100 border border-gray-300 rounded-lg text-gray-500" />
                         </div>
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">Kesilecek Miktar (kg) *</label>
-                          <input type="number" step="0.01" value={cutData.cut_quantity} onChange={e => setCutData({ ...cutData, cut_quantity: e.target.value })} className={inputCls} required />
+                          <label className="block text-sm font-medium text-gray-700 mb-1">Toplam tüketim (kg, fire dahil) *</label>
+                          <input type="number" min="0.0001" step="0.0001" value={cutData.cut_quantity} onChange={e => setCutData({ ...cutData, cut_quantity: e.target.value })} className={inputCls} required />
                         </div>
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-1">Kesilen Parça Uzunluğu (mm) *</label>
-                          <input type="number" step="0.1" value={cutData.cut_length} onChange={e => setCutData({ ...cutData, cut_length: e.target.value })} className={inputCls} required />
+                          <input type="number" min="0.0001" step="0.0001" value={cutData.cut_length} onChange={e => setCutData({ ...cutData, cut_length: e.target.value })} className={inputCls} required />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">Testere payı (mm)</label>
+                          <input type="number" min="0" step="any" value={cutData.kerf} onChange={e => setCutData({ ...cutData, kerf: e.target.value })} className={inputCls} required />
                         </div>
                         <div>
                           <label className="block text-sm font-medium text-gray-700 mb-1">Notlar</label>
@@ -1658,7 +1732,7 @@ export function StockPage() {
                       </div>
                       <div className="mt-6 flex justify-end gap-3">
                         <button type="button" onClick={() => setShowCutModal(false)} className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-sm font-medium">İptal</button>
-                        <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium">Kesimi Tamamla</button>
+                        <button disabled={cutBusy} type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium">Kesimi Tamamla</button>
                       </div>
                     </form>
                   </div>

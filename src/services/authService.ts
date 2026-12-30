@@ -34,6 +34,13 @@ export function logoutUser() {
   authToken.clear();
 }
 
+export function changePassword(currentPassword: string, newPassword: string) {
+  return api.post<void>("/auth/change-password", {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+}
+
 // ✅ signup: username otomatik üretilecek
 export async function signupUser(
   name: string,
@@ -58,6 +65,7 @@ export async function signupUser(
 // ---- client-side validations ----
 export function validatePassword(value: string) {
   const errors: string[] = [];
-  if (value.length < 6) errors.push("En az 6 karakter olmalı");
+  if (Array.from(value).length < 6) errors.push("En az 6 karakter olmalı");
+  if (new TextEncoder().encode(value).length > 72) errors.push("En fazla 72 bayt olmalı");
   return { valid: errors.length === 0, errors };
 }

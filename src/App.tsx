@@ -34,6 +34,7 @@ import { OperatorApp } from "./pages/operator/OperatorApp";
 import { SuppliersPage } from "./pages/SuppliersPage";
 
 import { LoginPage } from "./pages/LoginPage";
+import { ChangePasswordButton } from "./components/ChangePasswordButton";
 import { SignupPage } from "./pages/SignUpPage";
 import { ReportsPage } from "./pages/ReportsPage";
 
@@ -145,6 +146,7 @@ function App() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-3">
         <div className="text-xl font-semibold">Yetkiniz yok</div>
+        <ChangePasswordButton />
         <button
           onClick={() => {
             logoutUser();
@@ -330,6 +332,7 @@ function App() {
                   </div>
                   <div className="text-xs text-gray-500">@{user.username}</div>
                 </div>
+                <ChangePasswordButton />
 
                 <button
                   onClick={() => {
