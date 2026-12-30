@@ -30,6 +30,7 @@ import {
 } from '../services/supplierService';
 import type {
   StockItem,
+  WorkOrder,
   Lot,
   StockTransaction,
   Supplier,
@@ -41,7 +42,7 @@ import type {
 
 import { StockDialog, getLength, lengthKeys } from '../components/StockDialog';
 
-function LotItems({ lotId, onHistory }: { lotId: number; onHistory: (item: StockItem) => void }) {
+function LotItems({ lotId, onOpen }: { lotId: number; onOpen: (item: StockItem, history: boolean) => void }) {
   const [items, setItems] = useState<StockItem[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -61,20 +62,35 @@ function LotItems({ lotId, onHistory }: { lotId: number; onHistory: (item: Stock
     <table className="w-full text-left text-sm">
       <caption className="p-3 text-left font-semibold">Stok kalemleri ({items.length})</caption>
       <thead className="sticky top-0 bg-slate-100 text-slate-600">
-        <tr>{['Stok No', 'Tür', 'Lokasyon', 'Miktar', 'Boy', 'Durum', 'Hareketler'].map(title =>
+        <tr>{['Stok No', 'Tür', 'Kalıp / Bileşen', 'Lokasyon', 'Miktar', 'Boy', 'Durum', 'İşlemler'].map(title =>
           <th key={title} className="p-3 font-medium">{title}</th>)}</tr>
       </thead>
       <tbody className="divide-y">
         {items.map(item => {
           const length = getLength(item);
+          const die = item.attributes?.['Kalıp'];
+          const component = item.attributes?.['Bileşen'];
+          const assignments = item.die_assignments?.length ? item.die_assignments
+            : die || component ? [{ die_number: die, component }] : [];
           return <tr key={item.id}>
             <td className="p-3 font-medium">#{item.id}</td>
             <td className="p-3">{{ RAW_MATERIAL: 'Hammadde', WIP: 'Yarı mamul', FINISHED_GOOD: 'Mamul', CONSUMABLE: 'Sarf' }[item.item_type] ?? item.item_type}</td>
+            <td className="p-3">
+              {item.item_type !== 'WIP' ? '—' : assignments.length ? assignments.map((a, index) =>
+                <div key={index} className="py-1">
+                  <strong className="text-indigo-800">{a.die_number || 'Kalıp belirtilmemiş'}</strong>
+                  <div className="text-xs text-slate-600">{a.component || 'Bileşen belirtilmemiş'}</div>
+                </div>
+              ) : <span className="text-xs text-slate-500">{item.attributes?.['Sipariş Türü'] === 'Ön İşleme' && 'Ön işleme · '}Kalıp bilgisi yok</span>}
+            </td>
             <td className="p-3">{item.location?.name ?? '—'}</td>
             <td className="p-3 whitespace-nowrap">{item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} {item.category?.base_uom}</td>
             <td className="p-3">{length == null ? '—' : <>{length} mm{!item.attributes?._length_verified && <small className="block text-amber-700">Doğrulanmadı</small>}</>}</td>
             <td className="p-3">{item.quantity === 0 ? 'Tükendi' : item.is_active ? 'Aktif' : 'Pasif'}</td>
-            <td className="p-3"><button className="text-blue-700 hover:underline" onClick={() => onHistory(item)}>Geçmiş</button></td>
+            <td className="p-3 whitespace-nowrap">
+              {item.item_type === 'RAW_MATERIAL' && <button className="block font-semibold text-teal-700 hover:underline" onClick={() => onOpen(item, false)}>Stok Düzelt</button>}
+              <button className="text-blue-700 hover:underline" onClick={() => onOpen(item, true)}>Geçmiş</button>
+            </td>
           </tr>;
         })}
       </tbody>
@@ -182,7 +198,7 @@ function SearchableSelect({ options, value, onChange, placeholder = 'Seçiniz...
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
-export function StockPage() {
+export function StockPage({ onOpenOrder }: { onOpenOrder: (order: WorkOrder) => void }) {
   const [activeTab, setActiveTab] = useState<Tab>('items');
   const [loading, setLoading] = useState(true);
 
@@ -715,7 +731,7 @@ export function StockPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
-      {dialog && <StockDialog {...dialog} close={() => setDialog(null)} saved={() => {
+      {dialog && <StockDialog {...dialog} onOpenOrder={onOpenOrder} close={() => setDialog(null)} saved={() => {
         setDialog(null); loadData(); fetchItems(page);
       }} />}
       <div className="mb-8">
@@ -1197,7 +1213,7 @@ export function StockPage() {
                       </tr>
                       {expandedLot === lot.id && <tr>
                         <td colSpan={6} className="bg-blue-50 p-4 text-sm text-slate-700">
-                          <LotItems lotId={lot.id} onHistory={item => setDialog({ item, history: true })} />
+                          <LotItems lotId={lot.id} onOpen={(item, history) => setDialog({ item, history })} />
                         </td>
                       </tr>}
                       </Fragment>

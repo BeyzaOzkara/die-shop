@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { adjustStock, getStockTransactions } from '../services/stockService';
-import type { StockItem, StockTransaction } from '../types/database';
+import type { StockItem, StockTransaction, WorkOrder } from '../types/database';
+import { getWorkOrderById } from '../services/orderService';
 
 export const lengthKeys = ['length_mm', 'initial_length_mm', 'boy_mm', 'boy', 'length'];
 export function getLength(item: StockItem) {
@@ -15,12 +16,26 @@ const labels: Record<string, string> = {
 const field = 'block w-full mt-1 rounded-lg border border-gray-300 p-2 bg-white';
 const fmt = (n: number | null) => n == null ? '—' : n.toLocaleString('tr-TR', {maximumFractionDigits:4});
 
-export function StockDialog({item, history, close, saved}: {
+export function StockDialog({item, history, close, saved, onOpenOrder}: {
+  onOpenOrder: (order: WorkOrder) => void;
   item: StockItem; history: boolean; close: () => void; saved: () => void;
 }) {
   const [rows, setRows] = useState<StockTransaction[]>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  async function openOrder(id: number) {
+    setBusy(true);
+    setError('');
+    try {
+      const order = await getWorkOrderById(String(id));
+      if (order) onOpenOrder(order);
+      else setError(`İş emri #${id} bulunamadı.`);
+    } catch {
+      setError(`İş emri #${id} açılamadı. Lütfen tekrar deneyin.`);
+    } finally {
+      setBusy(false);
+    }
+  }
   const [mode, setMode] = useState('Sayım');
   const [quantity, setQuantity] = useState('');
   const [length, setLength] = useState('');
@@ -60,7 +75,11 @@ export function StockDialog({item, history, close, saved}: {
               {' '}({row.quantity_change > 0 ? '+' : ''}{fmt(row.quantity_change)})</p>
             {m.length_after_mm != null && <p>{fmt(m.length_before_mm)} → {fmt(m.length_after_mm)} mm
               {m.kerf_mm != null && <> · Parça {fmt(m.piece_mm)} mm · Pay {fmt(m.kerf_mm)} mm</>}</p>}
-            {row.work_order_id && <p>İş emri #{row.work_order_id}</p>}
+            {row.work_order_id != null && <button type="button" disabled={busy}
+              className="font-medium text-blue-700 underline underline-offset-2 disabled:opacity-50"
+              onClick={() => openOrder(row.work_order_id!)}>
+              İş emri #{row.work_order_id} →
+            </button>}
             <p className="break-words text-slate-600">{[m.username, m.reason, row.notes].filter(Boolean).join(' · ')}</p>
           </article>;
         })}

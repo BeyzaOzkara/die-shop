@@ -170,6 +170,7 @@ export interface Lot {
 }
 
 export interface StockItem {
+  die_assignments?: { die_number: string; component: string }[];
   id: number;
   item_type: 'RAW_MATERIAL' | 'WIP' | 'FINISHED_GOOD';
   category_id: number;

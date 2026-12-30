@@ -18,7 +18,7 @@ const PAGE_SIZE = 20;
 const dxfViewerUrl = (fileUrl: string) =>
   `${VIEWER_BASE}/?file=${encodeURIComponent(fileUrl)}`;
 
-export function WorkOrdersPage() {
+export function WorkOrdersPage({ initialOrder = null }: { initialOrder?: WorkOrder | null }) {
   // ── List state ──────────────────────────────────────────────
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [skip, setSkip] = useState(0);
@@ -39,7 +39,11 @@ export function WorkOrdersPage() {
   }, [searchText]);
 
   // ── Detail / operation state ─────────────────────────────────
-  const [selectedWorkOrder, setSelectedWorkOrder] = useState<WorkOrder | null>(null);
+  const [selectedWorkOrder, setSelectedWorkOrder] = useState<WorkOrder | null>(initialOrder);
+  const detailRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (initialOrder) detailRef.current?.focus();
+  }, [initialOrder]);
   const [operations, setOperations] = useState<WorkOrderOperation[]>([]);
 
   const [allOperatorsMap, setAllOperatorsMap] = useState<Record<string, AllOperatorInfo[]>>({});
@@ -296,13 +300,13 @@ export function WorkOrdersPage() {
         </div>
 
         {/* Sağ: Detay & Operasyonlar */}
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-2 outline-none" tabIndex={-1} ref={detailRef}>
           {selectedWorkOrder ? (
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
               <div className="flex items-start justify-between mb-6">
                 <div>
                   <h2 className="text-2xl font-bold text-gray-900">
-                    {selectedWorkOrder.pre_machining_order_number || selectedWorkOrder.order_number}
+                    {selectedWorkOrder.pre_machining_order_number || selectedWorkOrder.order_number || `İş emri #${selectedWorkOrder.id}`}
                   </h2>
                   <p className="text-gray-600 mt-1">
                     {selectedWorkOrder.pre_machining_order_number ? 'Yarımamül (Ön İşleme)' : selectedWorkOrder.die_component?.component_type?.name}

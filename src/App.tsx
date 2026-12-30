@@ -40,7 +40,7 @@ import { ReportsPage } from "./pages/ReportsPage";
 
 import { fetchMe, logoutUser } from "./services/authService";
 import { authToken } from "./lib/api";
-import type { User } from "./types/database";
+import type { User, WorkOrder } from "./types/database";
 
 type Page =
   | "dies"
@@ -63,6 +63,7 @@ type AuthScreen = "login" | "signup";
 
 function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dies");
+  const [linkedOrder, setLinkedOrder] = useState<WorkOrder | null>(null);
   const [showMasterData, setShowMasterData] = useState(false);
   const [isOperatorMode, setIsOperatorMode] = useState(false);
 
@@ -208,11 +209,14 @@ function App() {
       case "production-orders":
         return <ProductionOrdersPage />;
       case "work-orders":
-        return <WorkOrdersPage />;
+        return <WorkOrdersPage initialOrder={linkedOrder} />;
       case "pre-machining":
         return <PreMachiningPage onBack={() => setCurrentPage("dies")} />;
       case "stock":
-        return <StockPage />;
+        return <StockPage onOpenOrder={order => {
+          setLinkedOrder(order);
+          setCurrentPage("work-orders");
+        }} />;
       case "work-centers":
         return <WorkCentersPage />;
       case "operators":
@@ -261,6 +265,7 @@ function App() {
                     <button
                       key={item.id}
                       onClick={() => {
+                        setLinkedOrder(null);
                         setCurrentPage(item.id);
                         setShowMasterData(false);
                       }}
@@ -306,6 +311,7 @@ function App() {
                         <button
                           key={item.id}
                           onClick={() => {
+                            setLinkedOrder(null);
                             setCurrentPage(item.id);
                             setShowMasterData(false);
                           }}
