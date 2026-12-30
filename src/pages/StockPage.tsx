@@ -49,7 +49,7 @@ function LotItems({ lotId, onOpen }: { lotId: number; onOpen: (item: StockItem, 
   useEffect(() => {
     let active = true;
     setFailed(false);
-    getStockItems({ lot_id: lotId }).then(rows => {
+    getStockItems({ lot_id: lotId, item_type: 'RAW_MATERIAL' }).then(rows => {
       if (active) setItems(rows.sort((a, b) => a.id - b.id));
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
@@ -57,33 +57,18 @@ function LotItems({ lotId, onOpen }: { lotId: number; onOpen: (item: StockItem, 
 
   if (failed) return <p role="alert">Stok kalemleri yüklenemedi. <button className="text-blue-700 underline" onClick={() => setAttempt(n => n + 1)}>Tekrar dene</button></p>;
   if (!items) return <p role="status">Stok kalemleri yükleniyor…</p>;
-  if (!items.length) return <p>Bu lota bağlı stok kalemi yok.</p>;
+  if (!items.length) return <p>Bu lota bağlı hammadde yok.</p>;
   return <div className="max-h-80 overflow-auto rounded-lg border bg-white">
-    <table className="w-full text-left text-sm">
-      <caption className="p-3 text-left font-semibold">Stok kalemleri ({items.length})</caption>
+    <table aria-label="Lot hammaddeleri" className="w-full text-left text-sm">
       <thead className="sticky top-0 bg-slate-100 text-slate-600">
-        <tr>{['Stok No', 'Tür', 'Kalıp / Bileşen', 'Lokasyon', 'Miktar', 'Boy', 'Durum', 'İşlemler'].map(title =>
+        <tr>{['Stok No', 'Miktar', 'Boy', 'Durum', 'İşlemler'].map(title =>
           <th key={title} className="p-3 font-medium">{title}</th>)}</tr>
       </thead>
       <tbody className="divide-y">
         {items.map(item => {
           const length = getLength(item);
-          const die = item.attributes?.['Kalıp'];
-          const component = item.attributes?.['Bileşen'];
-          const assignments = item.die_assignments?.length ? item.die_assignments
-            : die || component ? [{ die_number: die, component }] : [];
           return <tr key={item.id}>
             <td className="p-3 font-medium">#{item.id}</td>
-            <td className="p-3">{{ RAW_MATERIAL: 'Hammadde', WIP: 'Yarı mamul', FINISHED_GOOD: 'Mamul', CONSUMABLE: 'Sarf' }[item.item_type] ?? item.item_type}</td>
-            <td className="p-3">
-              {item.item_type !== 'WIP' ? '—' : assignments.length ? assignments.map((a, index) =>
-                <div key={index} className="py-1">
-                  <strong className="text-indigo-800">{a.die_number || 'Kalıp belirtilmemiş'}</strong>
-                  <div className="text-xs text-slate-600">{a.component || 'Bileşen belirtilmemiş'}</div>
-                </div>
-              ) : <span className="text-xs text-slate-500">{item.attributes?.['Sipariş Türü'] === 'Ön İşleme' && 'Ön işleme · '}Kalıp bilgisi yok</span>}
-            </td>
-            <td className="p-3">{item.location?.name ?? '—'}</td>
             <td className="p-3 whitespace-nowrap">{item.quantity.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} {item.category?.base_uom}</td>
             <td className="p-3">{length == null ? '—' : <>{length} mm{!item.attributes?._length_verified && <small className="block text-amber-700">Doğrulanmadı</small>}</>}</td>
             <td className="p-3">{item.quantity === 0 ? 'Tükendi' : item.is_active ? 'Aktif' : 'Pasif'}</td>
